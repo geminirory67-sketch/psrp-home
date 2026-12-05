@@ -204,6 +204,12 @@ main.wrap { max-width: 1500px; }
       document.getElementById("ed-title").textContent = "表單說明與按鈕";
       document.getElementById("ed-sub").textContent = "";
       var sb = el("div", { class: "secbox" });
+      var ol = el("label", { class: "check" }), oc = el("input", { type: "checkbox" });
+      oc.checked = S.open !== false;
+      oc.addEventListener("change", function () { S.open = oc.checked; changed(); });
+      ol.appendChild(oc); ol.appendChild(el("span", null, "開放申請（取消勾選＝暫停受理，申請者只會看到下方訊息）"));
+      sb.appendChild(ol);
+      sb.appendChild(fld("暫停受理時顯示的訊息（可留空，使用預設文字）", txt(S, "closed_msg", { area: true, rows: 3, ph: PSRPForm.CLOSED_DEFAULT })));
       sb.appendChild(fld("表單最上方的說明（可留空）", txt(S, "intro", { area: true, rows: 4, ph: "例如：請用自己的話認真填寫，抄襲將直接不通過。" })));
       sb.appendChild(fld("送出按鈕文字", txt(S, "submit", { ph: "送出申請" })));
       box.appendChild(sb);
@@ -300,6 +306,7 @@ main.wrap { max-width: 1500px; }
   function preview() {
     var pv = document.getElementById("preview");
     PSRPForm.render(pv, S, { idPrefix: "pv-" });
+    if (!PSRPForm.isOpen(S)) { var cn = PSRPForm.closedNotice(S); cn.insertBefore(document.createTextNode("（預覽）目前暫停受理，申請者看到的是這段訊息，不會看到下方題目。"), cn.firstChild); cn.insertBefore(el("br"), cn.childNodes[1]); pv.insertBefore(cn, pv.firstChild); }
     var b = el("button", { type: "button", class: "btn-primary", disabled: "" }, S.submit || "送出申請"); pv.appendChild(b);
     if (cur >= 0) {
       var f = pv.querySelectorAll("fieldset")[cur];
