@@ -135,6 +135,12 @@
     if (!res.ok) { msg.className = "form-msg err"; msg.textContent = res.error; return; }
     var answers = res.answers;
     var btn = document.getElementById("submit"); btn.disabled = true;
+    var fresh = await PSRPForm.load("whitelist");
+    if (fresh && !PSRPForm.isOpen(fresh)) {
+      btn.disabled = false;
+      msg.className = "form-msg err"; msg.textContent = "白名單申請剛剛暫停受理，無法送出。" + PSRPForm.closedMsg(fresh);
+      return;
+    }
     var r = await PSRP.client.from("applications").insert({ department: "whitelist", answers: answers });
     btn.disabled = false;
     if (r.error) { msg.className = "form-msg err"; msg.textContent = PSRP.errText(r.error); return; }
@@ -154,6 +160,11 @@
     renderDiscord(); loadMine();
     var sc = await PSRPForm.load("whitelist"), body = document.getElementById("formbody");
     if (!sc) { body.innerHTML = '<div class="notice warn">申請表讀取失敗，請重新整理頁面再試。</div>'; return; }
+    if (!PSRPForm.isOpen(sc)) {
+      body.innerHTML = ""; body.appendChild(PSRPForm.closedNotice(sc));
+      document.getElementById("submit").hidden = true; ctl = null;
+      return;
+    }
     ctl = PSRPForm.render(body, sc, { prefill: { discord: me.discord || "" } });
     document.getElementById("submit").textContent = sc.submit || "送出白名單申請";
   }
