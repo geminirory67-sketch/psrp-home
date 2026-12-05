@@ -103,9 +103,23 @@
     gate.innerHTML = ""; portal.hidden = false;
     loadMine();
     renderDiscord();
+    markDepts();
     var pre = new URLSearchParams(location.search).get("dept");
     var pb = pre && document.querySelector('.deptpick[data-dept="' + pre.replace(/[^a-z]/g, "") + '"]');
     if (pb) pb.click();
+  }
+
+  /* 依各部門申請表的開放狀態，在選擇按鈕上標示「暫停受理」 */
+  async function markDepts() {
+    var btns = [].slice.call(document.querySelectorAll(".deptpick"));
+    await Promise.all(btns.map(async function (b) {
+      var d = b.getAttribute("data-dept");
+      var sc = schemas[d] || (schemas[d] = await PSRPForm.load(d));
+      var old = b.querySelector(".pf-closed"); if (old) old.remove();
+      if (sc && !PSRPForm.isOpen(sc)) {
+        b.appendChild(PSRP.el("i", { class: "pf-closed", style: "display:inline-block;margin-top:8px;padding:2px 8px;border-radius:999px;font-style:normal;font-size:12px;font-weight:700;background:rgba(255,255,255,.08);color:var(--muted)" }, "暫停受理"));
+      }
+    }));
   }
 
   function renderDiscord() {
@@ -155,8 +169,15 @@
     var dept = current, sc = schemas[dept] || (schemas[dept] = await PSRPForm.load(dept));
     if (dept !== current) return;
     if (!sc) { body.innerHTML = '<div class="notice warn">申請表讀取失敗，請重新整理頁面再試。</div>'; ctl = null; return; }
+    var sbtn = document.getElementById("submitbtn");
+    if (!PSRPForm.isOpen(sc)) {
+      body.innerHTML = ""; body.appendChild(PSRPForm.closedNotice(sc)); ctl = null; sbtn.hidden = true;
+      form.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    sbtn.hidden = false;
     ctl = PSRPForm.render(body, sc, { prefill: { discord: (me && me.discord) || "" } });
-    document.getElementById("submitbtn").textContent = sc.submit || "送出申請";
+    sbtn.textContent = sc.submit || "送出申請";
     form.scrollIntoView({ behavior: "smooth" });
   });
   document.getElementById("cancelbtn").addEventListener("click", function () {
@@ -172,6 +193,12 @@
     if (!res.ok) { msg.className = "form-msg err"; msg.textContent = res.error; return; }
     var answers = res.answers;
     var btn = document.getElementById("submitbtn"); btn.disabled = true;
+    var fresh = await PSRPForm.load(current);
+    if (fresh && !PSRPForm.isOpen(fresh)) {
+      btn.disabled = false; schemas[current] = fresh; markDepts();
+      msg.className = "form-msg err"; msg.textContent = "這份申請表剛剛暫停受理，無法送出。" + PSRPForm.closedMsg(fresh);
+      return;
+    }
     var r = await PSRP.client.from("applications").insert({ department: current, answers: answers });
     btn.disabled = false;
     if (r.error) { msg.className = "form-msg err"; msg.textContent = PSRP.errText(r.error); return; }
