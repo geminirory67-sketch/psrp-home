@@ -49,6 +49,11 @@
       </div>
 
       <section id="tab-apps">
+        <div class="admin-only" id="formstate-box" style="margin:0 0 14px;padding:14px 16px;border:1px solid var(--line, rgba(255,255,255,.12));border-radius:12px">
+          <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px"><b>申請表開放狀態</b><span class="note">點按鈕即可立即開放或暫停該表單；暫停時申請者只會看到說明訊息（可在 ✎ 編輯申請表中修改訊息）。</span></div>
+          <div id="formstate" style="display:flex;gap:10px;flex-wrap:wrap"><span class="note">讀取中…</span></div>
+          <p class="form-msg" id="formstate-msg" role="status" style="margin:8px 0 0"></p>
+        </div>
         <p class="admin-only" style="margin:0 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="note">申請表題目：</span><a class="btn-sec" style="text-decoration:none" href="/formedit/?doc=form-whitelist">✎ 白名單</a><a class="btn-sec" style="text-decoration:none" href="/formedit/?doc=form-lapd">✎ LAPD</a><a class="btn-sec" style="text-decoration:none" href="/formedit/?doc=form-lafd">✎ LAFD</a><a class="btn-sec" style="text-decoration:none" href="/formedit/?doc=form-ems">✎ EMS</a></p>
         <div class="filters">
           <select id="flt-status" aria-label="狀態">
@@ -163,6 +168,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="/assets/config.js"></script>
 <script src="/assets/auth.js"></script>
+<script src="/assets/forms.js"></script>
 <script>
 (function () {
   var el = function (t, a, x) { return PSRP.el(t, a, x); };
@@ -184,6 +190,32 @@
     gate.innerHTML = ""; panel.hidden = false;
     [].slice.call(document.querySelectorAll(".admin-only")).forEach(function (b) { b.hidden = !isAdmin; });
     loadApps();
+    if (isAdmin) loadFormState();
+  }
+
+  /* ---------- 申請表開放狀態 ---------- */
+  var FORM_LIST = [["whitelist", "白名單"], ["lapd", "LAPD"], ["lafd", "LAFD"], ["ems", "EMS"]];
+  async function loadFormState() {
+    var box = document.getElementById("formstate"), fm = document.getElementById("formstate-msg");
+    var schemas = await Promise.all(FORM_LIST.map(function (f) { return PSRPForm.load(f[0]); }));
+    box.innerHTML = "";
+    FORM_LIST.forEach(function (f, i) {
+      var sc = schemas[i], open = PSRPForm.isOpen(sc);
+      var card = el("div", { style: "display:flex;gap:10px;align-items:center;padding:8px 12px;border:1px solid var(--line, rgba(255,255,255,.12));border-radius:10px" });
+      card.appendChild(el("b", null, f[1]));
+      card.appendChild(el("span", { class: "status " + (open ? "st-approved" : "st-rejected") }, !sc ? "讀取失敗" : open ? "開放中" : "暫停受理"));
+      var b = el("button", { type: "button", class: open ? "btn-sec" : "btn-primary" }, open ? "暫停受理" : "開放申請");
+      if (!sc) b.disabled = true;
+      b.addEventListener("click", async function () {
+        b.disabled = true; fm.className = "form-msg"; fm.textContent = "更新中…";
+        var r = await PSRPForm.setOpen(f[0], !open, me.id);
+        if (!r.ok) { fm.className = "form-msg err"; fm.textContent = f[1] + " 更新失敗：" + r.error; b.disabled = false; return; }
+        fm.className = "form-msg ok"; fm.textContent = "✓ " + f[1] + (open ? " 已暫停受理" : " 已開放申請");
+        loadFormState();
+      });
+      card.appendChild(b);
+      box.appendChild(card);
+    });
   }
 
   /* ---------- 分頁 ---------- */
