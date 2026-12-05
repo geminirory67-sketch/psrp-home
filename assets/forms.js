@@ -105,5 +105,26 @@
     try { return JSON.parse(r.data.source); } catch (e) { return null; }
   }
 
-  window.PSRPForm = { render: render, load: load, TYPES: TYPES, uid: uid, inline: inline, esc: esc };
+  /* 開放狀態：設定中 open === false 代表暫停受理（未設定時視為開放） */
+  var CLOSED_DEFAULT = "這份申請表目前暫停受理。開放時間請留意最新公告與 Discord。";
+  function isOpen(schema) { return !schema || schema.open !== false; }
+  function closedMsg(schema) { return (schema && schema.closed_msg && String(schema.closed_msg).trim()) || CLOSED_DEFAULT; }
+  function closedNotice(schema) {
+    var d = h("div", { class: "notice warn pf-intro" });
+    d.innerHTML = "<b>暫停受理</b><br>" + inline(closedMsg(schema));
+    return d;
+  }
+  /* 管理用：只修改 open 欄位，其餘題目不動；以 updated_at 防止覆蓋他人剛儲存的變更 */
+  async function setOpen(slug, open, userId) {
+    var r = await PSRP.client.from("documents").select("source, updated_at").eq("slug", "form-" + slug).maybeSingle();
+    if (r.error || !r.data) return { ok: false, error: r.error ? PSRP.errText(r.error) : "找不到申請表。" };
+    var s; try { s = JSON.parse(r.data.source); } catch (e) { return { ok: false, error: "申請表設定格式錯誤。" }; }
+    s.open = !!open;
+    var u = await PSRP.client.from("documents").update({ source: JSON.stringify(s, null, 1), updated_by: userId || null, updated_at: new Date().toISOString() }).eq("slug", "form-" + slug).eq("updated_at", r.data.updated_at).select("updated_at").maybeSingle();
+    if (u.error) return { ok: false, error: PSRP.errText(u.error) };
+    if (!u.data) return { ok: false, error: "申請表剛被其他人修改，請重新整理後再試。" };
+    return { ok: true, schema: s };
+  }
+
+  window.PSRPForm = { render: render, load: load, TYPES: TYPES, uid: uid, inline: inline, esc: esc, isOpen: isOpen, closedMsg: closedMsg, closedNotice: closedNotice, setOpen: setOpen, CLOSED_DEFAULT: CLOSED_DEFAULT };
 })();
