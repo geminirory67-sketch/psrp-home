@@ -188,9 +188,11 @@ mark { background: rgba(232,184,90,.35); color: inherit; border-radius: 2px; pad
           <label class="fld" for="c-body"><span class="hint">直接輸入文字即可，按 Enter 換行、空一行分段。上方按鈕可插入格式，不懂格式也沒關係，版面會自動排好。</span><textarea id="c-body" style="min-height:260px"></textarea></label>
         </fieldset>
         <fieldset>
-          <legend>附件（圖片、PDF，每個檔案 10 MB 以內）</legend>
-          <div class="dropzone" id="drop" tabindex="0" role="button">點這裡選擇檔案，或把檔案拖曳進來</div>
-          <input type="file" id="c-files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden>
+          <legend>附件（圖片、PDF 每個 10 MB 以內；.asi、.zip、.rar、.7z 或資料夾每個 50 MB 以內）</legend>
+          <div class="dropzone" id="drop" tabindex="0" role="button">點這裡選擇檔案，或把檔案／資料夾拖曳進來</div>
+          <div style="margin-top:8px"><button type="button" class="btn-sec" id="c-folder-btn">📁 上傳整個資料夾（自動壓縮成 .zip）</button></div>
+          <input type="file" id="c-folder" webkitdirectory multiple hidden>
+          <input type="file" id="c-files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.asi,.zip,.rar,.7z" multiple hidden>
           <div class="filelist" id="c-filelist"></div>
         </fieldset>
         <p class="form-msg" id="c-msg" role="status"></p>
@@ -231,6 +233,16 @@ mark { background: rgba(232,184,90,.35); color: inherit; border-radius: 2px; pad
   function isInt(a) { return a.visibility === "internal"; }
 
   function fileUrl(path) { return bucket.getPublicUrl(path).data.publicUrl; }
+  /* 下載型附件（.asi / .zip / .rar / .7z）：一律以下載方式提供，不在瀏覽器開啟 */
+  var DL_EXT = /\.(asi|zip|rar|7z)$/i, MAX_IMG = 10485760, MAX_DL = 52428800;
+  function isImg(f) { return /^image\//.test(f.type); }
+  function isPdf(f) { return f.type === "application/pdf"; }
+  function extTag(name) { var m = String(name || "").match(/\.([a-z0-9]+)$/i); return m ? m[1].toUpperCase() : "檔案"; }
+  function dlUrl(f) {
+    if (f.url) return /^blob:/.test(f.url) ? f.url : f.url + (f.url.indexOf("?") >= 0 ? "&" : "?") + "download=" + encodeURIComponent(f.name);
+    if (f.path) return bucket.getPublicUrl(f.path, { download: f.name }).data.publicUrl;
+    return "#";
+  }
   function fmtDate(d) { var x = new Date(d); return x.getFullYear() + "/" + String(x.getMonth() + 1).padStart(2, "0") + "/" + String(x.getDate()).padStart(2, "0"); }
   function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
   function canManage(d) {
@@ -312,7 +324,7 @@ mark { background: rgba(232,184,90,.35); color: inherit; border-radius: 2px; pad
   /* ---------- 公告正式版面 ---------- */
   function noticeHtml(a) {
     var d = DEPTS[a.department], atts = a.attachments || [];
-    var imgs = atts.filter(function (f) { return /^image\//.test(f.type); }), pdfs = atts.filter(function (f) { return f.type === "application/pdf"; });
+    var imgs = atts.filter(isImg), pdfs = atts.filter(isPdf), dls = atts.filter(function (f) { return !isImg(f) && !isPdf(f); });
     var h = '<article class="ann" style="--c:' + d.c + '"><div class="band"></div>' +
       '<div class="nh">' + (d.icon ? '<img class="seal-img' + (d.sq ? ' sq' : '') + '" src="' + d.icon + '" alt="' + d.short + '">' : '<div class="seal">' + d.short + '</div>') + '<div class="org">' + esc(d.name) + "<small>" + esc(d.en) + '</small></div><div class="kind">公告</div></div>' +
       '<div class="facts"><div><b>字號</b>' + esc(a.ref_no || "（發布後產生）") + "</div><div><b>發布日期</b>" + fmtDate(a.created_at || new Date()) + "</div>" +
@@ -329,6 +341,9 @@ mark { background: rgba(232,184,90,.35); color: inherit; border-radius: 2px; pad
         var u = f.url || fileUrl(f.path);
         h += '<a class="pdf" href="' + esc(u) + '" target="_blank" rel="noopener"><span class="ic">PDF</span><span>' + esc(f.name) + "</span><small>" + (f.size ? fmtSize(f.size) : "") + " · 開啟</small></a>";
         if (i === 0) h += '<object class="pdfview" data="' + esc(u) + '#view=FitH" type="application/pdf"><a href="' + esc(u) + '" target="_blank" rel="noopener">開啟 PDF</a></object>';
+      });
+      dls.forEach(function (f) {
+        h += '<a class="pdf" href="' + esc(dlUrl(f)) + '" download="' + esc(f.name) + '" rel="noopener"><span class="ic">' + esc(extTag(f.name)) + '</span><span>' + esc(f.name) + "</span><small>" + (f.size ? fmtSize(f.size) + " · " : "") + "下載</small></a>";
       });
       h += "</div>";
     }
@@ -444,13 +459,74 @@ mark { background: rgba(232,184,90,.35); color: inherit; border-radius: 2px; pad
   drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
   drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
-  drop.addEventListener("drop", function (e) { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); });
+  drop.addEventListener("drop", function (e) {
+    e.preventDefault(); drop.classList.remove("over");
+    var items = e.dataTransfer.items, loose = [], dirs = [];
+    if (items && items.length && items[0].webkitGetAsEntry) {
+      [].forEach.call(items, function (it) {
+        if (it.kind !== "file") return;
+        var en = it.webkitGetAsEntry();
+        if (en && en.isDirectory) dirs.push(en); else { var fl = it.getAsFile(); if (fl) loose.push(fl); }
+      });
+    } else loose = [].slice.call(e.dataTransfer.files);
+    if (loose.length) addFiles(loose);
+    dirs.forEach(function (d) { var out = []; readEntry(d, "", out).then(function () { addFolder(d.name, out); }); });
+  });
+  var folderInput = document.getElementById("c-folder");
+  document.getElementById("c-folder-btn").addEventListener("click", function () { folderInput.click(); });
+  folderInput.addEventListener("change", function () {
+    var groups = {};
+    [].forEach.call(folderInput.files, function (file) {
+      var p = file.webkitRelativePath || file.name, top = p.split("/")[0];
+      (groups[top] = groups[top] || []).push({ path: p, file: file });
+    });
+    folderInput.value = "";
+    Object.keys(groups).forEach(function (k) { addFolder(k, groups[k]); });
+  });
+  function readEntry(entry, prefix, out) {
+    return new Promise(function (res) {
+      if (entry.isFile) { entry.file(function (fl) { out.push({ path: prefix + fl.name, file: fl }); res(); }, function () { res(); }); return; }
+      if (!entry.isDirectory) { res(); return; }
+      var rd = entry.createReader(), kids = [];
+      (function next() {
+        rd.readEntries(function (batch) {
+          if (!batch.length) { Promise.all(kids.map(function (k) { return readEntry(k, prefix + entry.name + "/", out); })).then(function () { res(); }); return; }
+          kids = kids.concat([].slice.call(batch)); next();
+        }, function () { res(); });
+      })();
+    });
+  }
+  function loadZip() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    return new Promise(function (res, rej) {
+      var sc = document.createElement("script");
+      sc.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+      sc.onload = function () { res(window.JSZip); };
+      sc.onerror = function () { rej(new Error("壓縮工具載入失敗，請檢查網路後再試一次")); };
+      document.head.appendChild(sc);
+    });
+  }
+  async function addFolder(name, items) {
+    if (!items.length) { alert("資料夾「" + name + "」是空的，已略過。"); return; }
+    f.msg.className = "form-msg"; f.msg.textContent = "正在把資料夾「" + name + "」壓縮成 .zip…";
+    try {
+      var JSZip = await loadZip(), z = new JSZip();
+      items.forEach(function (x) { z.file(x.path, x.file); });
+      var blob = await z.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+      f.msg.textContent = "";
+      addFiles([new File([blob], name + ".zip", { type: "application/zip" })]);
+    } catch (err) {
+      f.msg.className = "form-msg err"; f.msg.textContent = "資料夾壓縮失敗：" + (err && err.message || err);
+    }
+  }
   input.addEventListener("change", function () { addFiles(input.files); input.value = ""; });
   function addFiles(list) {
     [].forEach.call(list, function (file) {
-      if (!/^image\/(png|jpeg|webp|gif)$|^application\/pdf$/.test(file.type)) { alert("「" + file.name + "」不是圖片或 PDF，已略過。"); return; }
-      if (file.size > 10485760) { alert("「" + file.name + "」超過 10 MB，已略過。"); return; }
-      files.push({ file: file, name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file) });
+      var media = /^image\/(png|jpeg|webp|gif)$|^application\/pdf$/.test(file.type), dl = !media && DL_EXT.test(file.name);
+      if (!media && !dl) { alert("「" + file.name + "」不支援這種檔案類型，已略過。\n可上傳：圖片、PDF、.asi、.zip、.rar、.7z；資料夾會自動壓縮成 .zip。"); return; }
+      var max = dl ? MAX_DL : MAX_IMG;
+      if (file.size > max) { alert("「" + file.name + "」超過 " + (max / 1048576) + " MB，已略過。"); return; }
+      files.push({ file: file, name: file.name, type: dl ? "application/octet-stream" : file.type, size: file.size, url: URL.createObjectURL(file) });
     });
     renderFiles();
   }
@@ -459,7 +535,7 @@ mark { background: rgba(232,184,90,.35); color: inherit; border-radius: 2px; pad
     files.forEach(function (x, i) {
       var row = el("div", { class: "f" });
       if (/^image\//.test(x.type)) row.appendChild(el("img", { src: x.url || fileUrl(x.path), alt: "" }));
-      else row.appendChild(el("b", { style: "color:#ff6b5e;font-size:12px" }, "PDF"));
+      else row.appendChild(el("b", { style: "color:#ff6b5e;font-size:12px" }, isPdf(x) ? "PDF" : extTag(x.name)));
       row.appendChild(el("span", null, x.name + (x.size ? "（" + fmtSize(x.size) + "）" : "")));
       var rm = el("button", { type: "button", "aria-label": "移除" }, "✕ 移除");
       rm.addEventListener("click", function () { files.splice(i, 1); renderFiles(); });
