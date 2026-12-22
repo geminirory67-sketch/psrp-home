@@ -109,6 +109,8 @@ body { overflow-x: hidden; }
         <select id="doc-pick" class="btn-sec" aria-label="切換文件"></select>
         <button type="button" class="btn-sec" id="b-help">格式說明</button>
         <button type="button" class="btn-sec" id="b-hist">修訂紀錄</button>
+        <button type="button" class="btn-sec" id="b-csv" hidden>匯入法典 CSV</button>
+        <input type="file" id="csv-file" accept=".csv,text/csv" hidden>
         <a class="btn-sec" id="b-view" target="_blank" rel="noopener" style="text-decoration:none">查看頁面 ↗</a>
         <button type="button" class="btn-primary" id="b-save">儲存並發布</button>
       </div>
@@ -132,6 +134,7 @@ body { overflow-x: hidden; }
 <script src="/assets/auth.js"></script>
 <script src="/assets/marked.js"></script>
 <script src="/assets/mdbook.js"></script>
+<script src="/assets/lawcsv.js"></script>
 <script>
 (function () {
   var DOCS = {
@@ -306,6 +309,36 @@ body { overflow-x: hidden; }
     });
   });
 
+  /* 法典：匯入 PSRP-Law CSV，只更新 CSV 裡有的小節表格 */
+  var csvFile = document.getElementById("csv-file");
+  document.getElementById("b-csv").addEventListener("click", function () { csvFile.value = ""; csvFile.click(); });
+  csvFile.addEventListener("change", function () {
+    var f = csvFile.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var res;
+      try { res = PSRPLawCsv.merge(fullSource(), String(rd.result)); }
+      catch (e) { alert("CSV 讀取失敗：" + e.message); return; }
+      var rp = res.report, c = el("div", { class: "helpbox" });
+      c.innerHTML = "<p>檔案：<b>" + esc(f.name) + "</b>，共 " + rp.rows + " 條、" + (rp.updated.length + rp.added.length) + " 個小節。</p>" +
+        "<p>✓ 更新表格的小節（" + rp.updated.length + "）：" + esc(rp.updated.join("、") || "無") + "</p>" +
+        (rp.added.length ? "<p>＋ 新增的小節：" + esc(rp.added.join("、")) + "</p>" : "") +
+        (rp.removedTables.length ? "<p>－ 移除的舊表格：" + esc(rp.removedTables.join("、")) + "</p>" : "") +
+        (rp.untouched.length ? "<p>CSV 沒有、維持原樣的小節：" + esc(rp.untouched.join("、")) + "</p>" : "") +
+        "<p>章節說明文字、附錄和其他內容都不會動。套用後可以先看右邊預覽，確認沒問題再按「儲存並發布」。</p>";
+      var go = el("button", { type: "button", class: "btn-primary", style: "margin-top:6px" }, "套用到編輯器");
+      c.appendChild(go);
+      var m = modal("匯入法典 CSV", c);
+      go.addEventListener("click", function () {
+        chapters = PSRPMd.splitChapters(res.source).map(function (x) { return { title: x.title, text: x.text, mod: true }; });
+        markDirty(); m.remove(); select(chapters.length > 1 ? 1 : 0);
+        setStatus("已套用 CSV，尚未發布。確認後按「儲存並發布」。");
+      });
+    };
+    rd.onerror = function () { alert("無法讀取這個檔案。"); };
+    rd.readAsText(f, "utf-8");
+  });
+
   async function start() {
     PSRP.mountAccountChip(document.getElementById("account"));
     var gate = document.getElementById("gate");
@@ -342,6 +375,7 @@ body { overflow-x: hidden; }
     chapters = PSRPMd.splitChapters(doc.source).map(function (c) { return { title: c.title, text: c.text, mod: false }; });
     if (!chapters.length) chapters = [{ title: "（開頭）", text: "", mod: false }];
     document.getElementById("app").hidden = false;
+    document.getElementById("b-csv").hidden = slug !== "law";
     buildTools(); select(chapters.length > 1 ? 1 : 0); setStatus(lastSaved());
   }
   start();
