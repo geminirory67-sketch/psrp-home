@@ -53,20 +53,22 @@
     }).filter(function (o) { return o.chapter && chapNo(o.chapter); });
   }
 
+  function penCells(r) {
+    var sec = md(r.sec) + (r.mdt ? "<br><code>" + md(r.mdt) + "</code>" : "");
+    var pt = r.penalty, tail = "";
+    /* 可重可輕：附加處分兩版都適用，獨立成一行，不要黏在重罪那行後面 */
+    if (r.extra && pt.indexOf("｜") >= 0 && pt.slice(-(r.extra.length + 1)) === "；" + r.extra) {
+      pt = pt.slice(0, -(r.extra.length + 1)); tail = "<br>附加處分：" + md(r.extra);
+    }
+    var pen = (md(pt).replace(/｜/g, "<br>") + tail) || "—";
+    return [sec, md(join(r.zh, r.en)), md(join(r.elZh, r.elEn)), md(r.grade), pen];
+  }
   function tableFor(list) {
     var penal = list.some(function (r) { return PENAL[r.grade]; }), out;
+    list.penal = penal;
     if (penal) {
       out = ["| 條號 § | 罪名 Offense | 構成要件 Elements | 等級 | 刑度 Penalty |", "| --- | --- | --- | --- | --- |"];
-      list.forEach(function (r) {
-        var sec = md(r.sec) + (r.mdt ? "<br><code>" + md(r.mdt) + "</code>" : "");
-        var pt = r.penalty, tail = "";
-        /* 可重可輕：附加處分兩版都適用，獨立成一行，不要黏在重罪那行後面 */
-        if (r.extra && pt.indexOf("｜") >= 0 && pt.slice(-(r.extra.length + 1)) === "；" + r.extra) {
-          pt = pt.slice(0, -(r.extra.length + 1)); tail = "<br>附加處分：" + md(r.extra);
-        }
-        var pen = (md(pt).replace(/｜/g, "<br>") + tail) || "—";
-        out.push("| " + [sec, md(join(r.zh, r.en)), md(join(r.elZh, r.elEn)), md(r.grade), pen].join(" | ") + " |");
-      });
+      list.forEach(function (r) { r.cells = penCells(r); out.push("| " + r.cells.join(" | ") + " |"); });
     } else {
       out = ["| 條號 § | 規定 Provision | 內容 Content |", "| --- | --- | --- |"];
       list.forEach(function (r) {
@@ -92,9 +94,12 @@
   function cmpNo(a, b) { var x = a.split(".").map(Number), y = b.split(".").map(Number); return x[0] - y[0] || x[1] - y[1]; }
 
   /* 把 CSV 合併進現有法典 Markdown */
-  function merge(source, text) {
+  function today() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function merge(source, text, opts) {
+    opts = opts || {};
     var chapters = buildChapters(text);
     var lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+    var diff = diffRows(collectOld(lines), chapters);
     var report = { updated: [], added: [], untouched: [], removedTables: [], rows: 0 };
     chapters.forEach(function (c) { report.rows += c.rows.length; });
 
@@ -159,6 +164,8 @@
       }
     });
     fixHowto(lines, report);
+    report.diff = { changed: diff.changed.length, added: diff.added.length, removed: diff.removed.length };
+    if (opts.log !== false) report.logged = writeLog(lines, diff, opts.date || today());
     var csvNos = {}; chapters.forEach(function (c) { csvNos[c.no] = 1; });
     scan().forEach(function (h) { if (h.lv === 3 && h.no && !csvNos[h.no]) report.untouched.push(h.text); });
     var outText = lines.join("\n").replace(/\n{3,}/g, "\n\n").replace(/\s+$/, "") + "\n";
@@ -209,6 +216,93 @@
     for (i = h + 1; i < end; i++) if (/^###\s+法典縮寫/.test(lines[i])) { keep = i; break; }
     lines.splice.apply(lines, [h + 1, keep - h - 1].concat([""], HOWTO));
     report.howto = true;
+  }
+
+  /* ---------- 修法紀錄：比對舊表格與新 CSV ---------- */
+  function splitRow(l) {
+    var t = l.trim().replace(/^\|/, "").replace(/\|$/, ""), out = [], cur = "", i;
+    for (i = 0; i < t.length; i++) {
+      if (t[i] === "\\" && i + 1 < t.length) { cur += t[i] + t[i + 1]; i++; }
+      else if (t[i] === "|") { out.push(cur.trim()); cur = ""; }
+      else cur += t[i];
+    }
+    out.push(cur.trim()); return out;
+  }
+  function firstTok(name) { return String(name || "").split(/\s+/)[0]; }
+  function secText(cell) { return String(cell || "").replace(/<br>.*$/, "").trim(); }
+  function codeOf(cell) { var m = String(cell || "").match(/<code>([^<]+)<\/code>/); return m ? m[1].trim() : ""; }
+  /* 收集現有 Markdown 裡的條文表格（有「等級」欄的 5 欄表） */
+  function collectOld(lines) {
+    var rows = [], no = null, i = 0;
+    while (i < lines.length) {
+      var l = lines[i], m;
+      if ((m = l.match(/^###\s+(.*)$/))) { no = chapNo(m[1]); i++; continue; }
+      if (/^##\s/.test(l)) { no = null; i++; continue; }
+      if (no && /^\s*\|/.test(l) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|?\s*$/.test(lines[i + 1])) {
+        var head = splitRow(l), j = i + 2, isLaw = head.length === 5 && head.indexOf("等級") >= 0;
+        while (j < lines.length && /^\s*\|/.test(lines[j])) {
+          if (isLaw) { var c = splitRow(lines[j]); rows.push({ no: no, code: codeOf(c[0]), sec: secText(c[0]), name: c[1] || "", grade: c[3] || "", pen: c[4] || "" }); }
+          j++;
+        }
+        i = j; continue;
+      }
+      i++;
+    }
+    return rows;
+  }
+  function flat(s) { return String(s || "").replace(/<br>/g, "／"); }
+  function diffRows(oldRows, chapters) {
+    var byCode = {}, byName = {}, used = [], res = { changed: [], added: [], removed: [] }, nos = {};
+    chapters.forEach(function (c) { nos[c.no] = 1; });
+    oldRows.forEach(function (o, i) {
+      if (!nos[o.no]) return;
+      if (o.code) byCode[o.code] = i;
+      byName[o.sec + "|" + firstTok(o.name)] = i;
+    });
+    chapters.forEach(function (c) {
+      if (!c.rows.penal) return;
+      c.rows.forEach(function (r) {
+        var k = r.mdt && byCode[r.mdt] !== undefined ? byCode[r.mdt] : byName[secText(r.cells[0]) + "|" + firstTok(r.cells[1])];
+        var info = { code: r.mdt, sec: r.cells[0].replace(/<br>.*$/, ""), name: r.cells[1] };
+        if (k === undefined || used[k]) { res.added.push(info); return; }
+        used[k] = true;
+        var o = oldRows[k], d = [];
+        if (o.grade !== r.cells[3]) d.push("等級：" + (o.grade || "—") + " → " + r.cells[3]);
+        if (o.pen !== r.cells[4]) d.push("舊：" + flat(o.pen) + "<br>新：" + flat(r.cells[4]));
+        if (d.length) { info.what = d.join("<br>"); res.changed.push(info); }
+      });
+    });
+    oldRows.forEach(function (o, i) { if (nos[o.no] && !used[i]) res.removed.push({ code: o.code, sec: o.sec, name: o.name }); });
+    return res;
+  }
+  var LOG_MAX = 150;
+  function writeLog(lines, diff, date) {
+    var n = diff.changed.length + diff.added.length + diff.removed.length;
+    if (!n) return false;
+    var h = -1, i;
+    for (i = 0; i < lines.length; i++) if (/^##\s+修法紀錄/.test(lines[i])) { h = i; break; }
+    if (h < 0) {
+      var at = lines.length;
+      for (i = 0; i < lines.length; i++) if (/^##\s+附錄/.test(lines[i])) { at = i; break; }
+      lines.splice(at, 0, "## 修法紀錄 Amendments {#changes}", "", "每次匯入法典 CSV 時自動產生，最新的在最上面。", "");
+      h = at;
+    }
+    var ins = h + 1;
+    while (ins < lines.length && !/^#{2,3}\s/.test(lines[ins])) ins++;
+    var e = ["### " + date + " 修法 Amendment", "",
+      "本次修改 " + diff.changed.length + " 條、新增 " + diff.added.length + " 條、刪除 " + diff.removed.length + " 條。", ""];
+    function row(x, what) { return "| " + [x.code || "—", x.sec, x.name, what].join(" | ") + " |"; }
+    var list = [];
+    if (diff.changed.length <= LOG_MAX) diff.changed.forEach(function (x) { list.push(row(x, x.what)); });
+    else e.push("本次為大規模改版，修改的條文太多，不逐條列出。", "");
+    diff.added.forEach(function (x) { list.push(row(x, "新增")); });
+    diff.removed.forEach(function (x) { list.push(row(x, "刪除")); });
+    if (list.length && list.length <= LOG_MAX + diff.added.length + diff.removed.length) {
+      e.push("| 代碼 | 條號 § | 罪名 | 變更 |", "| --- | --- | --- | --- |");
+      e = e.concat(list, [""]);
+    }
+    lines.splice.apply(lines, [ins, 0].concat(e));
+    return true;
   }
 
   var api = { parseCSV: parseCSV, buildChapters: buildChapters, merge: merge };
