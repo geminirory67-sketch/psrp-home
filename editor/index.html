@@ -323,6 +323,7 @@ body { overflow-x: hidden; }
       c.innerHTML = "<p>檔案：<b>" + esc(f.name) + "</b>，共 " + rp.rows + " 條、" + (rp.updated.length + rp.added.length) + " 個小節。</p>" +
         "<p>✓ 更新表格的小節（" + rp.updated.length + "）：" + esc(rp.updated.join("、") || "無") + "</p>" +
         (rp.added.length ? "<p>＋ 新增的小節：" + esc(rp.added.join("、")) + "</p>" : "") +
+        (rp.howto ? "<p>✓ 「使用說明」換成伺服器的刑度讀法</p>" : "") +
         (rp.removedTables.length ? "<p>－ 移除的舊表格：" + esc(rp.removedTables.join("、")) + "</p>" : "") +
         (rp.untouched.length ? "<p>CSV 沒有、維持原樣的小節：" + esc(rp.untouched.join("、")) + "</p>" : "") +
         "<p>章節說明文字、附錄和其他內容都不會動。套用後可以先看右邊預覽，確認沒問題再按「儲存並發布」。</p>";

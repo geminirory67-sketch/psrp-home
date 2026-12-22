@@ -158,10 +158,57 @@
         report.added.push(c.no);
       }
     });
+    fixHowto(lines, report);
     var csvNos = {}; chapters.forEach(function (c) { csvNos[c.no] = 1; });
     scan().forEach(function (h) { if (h.lv === 3 && h.no && !csvNos[h.no]) report.untouched.push(h.text); });
     var outText = lines.join("\n").replace(/\n{3,}/g, "\n\n").replace(/\s+$/, "") + "\n";
     return { source: outText, report: report, chapters: chapters };
+  }
+
+  /* 使用說明：舊版寫的是加州真實刑度，換成伺服器的刑度讀法（只換一次，之後線上修改不會被覆蓋） */
+  var HOWTO = [
+    "本法典以加州法典（California Codes）的條號與構成要件為基礎，刑度依 Palm State RolePlay 的經濟與遊戲時間重新訂定，僅適用於本伺服器。This code follows California section numbers and elements; penalties are adjusted for Palm State RolePlay and apply to this server only.",
+    "",
+    "### 罪行等級 Offense Classes",
+    "",
+    "| 代號 | 等級 Class | 說明 |",
+    "| --- | --- | --- |",
+    "| F | 重罪 Felony | 罰金加刑期。 |",
+    "| W | 可重可輕 Wobbler | 同時列輕罪版與重罪版，由開單警察或檢察官依情節選擇；法院可改判輕罪版。 |",
+    "| M | 輕罪 Misdemeanor | 罰金，可能加短刑期。 |",
+    "| I | 違規 Infraction | 只罰錢。 |",
+    "| 加重 | 加重事由 Enhancement | 加在本罪的罰金與刑期上，不單獨成罪。 |",
+    "| 行政 | 行政處分 | 行政罰鍰、吊照、撤銷執照等。 |",
+    "| 參照 | 參照 | 依其他條文處罰，見刑度欄。 |",
+    "| 規範 | 規範 | 定義、程序或權利規定，沒有罰則。 |",
+    "| 不適用 | 不適用 | 伺服器沒有相關制度，保留條文供參考。 |",
+    "",
+    "### 刑度讀法 Reading Penalties",
+    "",
+    "- **罰金 $3,000（$2,000–4,000）**：括號外是預設值，開單一律用預設值；括號內是法院可以判的範圍。",
+    "- **刑期 5 分（3–8）**：遊戲內服刑的分鐘數，括號內同樣是法院範圍。",
+    "- **以上限計**：符合刑度欄寫的條件時，直接用範圍上限。",
+    "- **一行為不二罰**：同一行為觸犯數條只開最重的一條；不同行為可以累加。一次逮捕累加後刑期最多 90 分鐘、罰金最多 $60,000。",
+    "- **加重**：加在本罪上。持槍類加重（§12022 系列）擇一取最重；罪名本身以用槍為要件者（如持槍攻擊）不再加。",
+    "- **前科一律看 30 天**：再犯、三振、前科加重與禁止持槍身分只計 30 天內的前科，超過 30 天不再計入，紀錄本身保留。",
+    "- **三振**：30 天內有一筆重大或暴力重罪前科再犯重罪，刑期加倍；有兩筆且本罪又是重大或暴力重罪，刑期 ×3。仍受 90 分鐘上限限制。",
+    "- **未遂**：依本罪罰金與刑期的二分之一。",
+    "- **法典沒有給數字的罪名**：違規 $500；輕罪 $2,000＋5 分；重罪 $8,000＋15 分。",
+    "- **扣車**：拖到拖吊場，車主付拖吊場取回費領回。**吊照**分短期、中期、長期。",
+    "- **MDT 代碼**：條號下方的灰色代碼（例如 `VI-001`），開單時在 MDT 輸入，搜尋框也能直接搜。",
+    ""
+  ];
+  function fixHowto(lines, report) {
+    var h = -1, i, end;
+    for (i = 0; i < lines.length; i++) if (/^##\s+使用說明/.test(lines[i])) { h = i; break; }
+    if (h < 0) return;
+    for (end = h + 1; end < lines.length && !/^##\s/.test(lines[end]); end++);
+    var sec = lines.slice(h + 1, end).join("\n");
+    if (sec.indexOf("加州真實規定") < 0 && sec.indexOf("採加州") < 0) return;
+    var keep = end;
+    for (i = h + 1; i < end; i++) if (/^###\s+法典縮寫/.test(lines[i])) { keep = i; break; }
+    lines.splice.apply(lines, [h + 1, keep - h - 1].concat([""], HOWTO));
+    report.howto = true;
   }
 
   var api = { parseCSV: parseCSV, buildChapters: buildChapters, merge: merge };
