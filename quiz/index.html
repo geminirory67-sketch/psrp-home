@@ -54,6 +54,7 @@
       <a href="/chat/">聊天室</a>
       <a href="/safety/">公共安全</a>
       <a href="/rules/">規則</a>
+      <a href="/law/">法典</a>
       <a class="nav-cta" href="/whitelist/">白名單申請</a>
     </nav>
     <div class="account" id="account"></div>
@@ -94,7 +95,7 @@
 <script src="/assets/auth.js"></script>
 <script>
 (function () {
-  var LAW_URL = "https://law.psrp2.com/";
+  var LAW_URL = "/law/";
   var MARK = /<!--\s*quiz-roles:\s*([\w,\s-]*)-->/;
   var CLS = { F: "F 重罪", W: "W 可重可輕", M: "M 輕罪", I: "I 違規" };
   var el = PSRP.el, me = null, rows = [], parts = {}, qs = [], cur = 0, right = 0, wrongs = [];

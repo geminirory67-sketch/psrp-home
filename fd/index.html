@@ -167,7 +167,7 @@ table.ref { width: 100%; border-collapse: collapse; font-size: 14px; background:
     var t = el("div", { class: "tiles" });
     t.appendChild(tile(BASE + "news/", "部門公告", "包含僅限內部的公告"));
     t.appendChild(tile(BASE + "#ranks", "階級制度", "晉升與職責"));
-    t.appendChild(tile("https://law.psrp2.com/", "加州法典", "罪名、條號與刑度"));
+    t.appendChild(tile("/law/", "加州法典", "罪名、條號與刑度"));
     t.appendChild(tile(null, "勤務表（即將推出）", "之後會和 LAPD 一樣用 Discord 指令上線", "soon"));
     if (PSRP.hasRole(me, CMD)) t.appendChild(tile(BASE + "news/", "發布公告", "對外公開或僅限內部", "cmd"));
     box.appendChild(t);
