@@ -230,7 +230,7 @@ mark { background: rgba(232,184,90,.35); color: inherit; border-radius: 2px; pad
   </div>
 </footer>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
 <script src="/assets/config.js"></script>
 <script src="/assets/auth.js"></script>
 <script src="/assets/marked.js"></script>
@@ -523,6 +523,7 @@ mark { background: rgba(232,184,90,.35); color: inherit; border-radius: 2px; pad
     return new Promise(function (res, rej) {
       var sc = document.createElement("script");
       sc.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+      sc.integrity = "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"; sc.crossOrigin = "anonymous";
       sc.onload = function () { res(window.JSZip); };
       sc.onerror = function () { rej(new Error("壓縮工具載入失敗，請檢查網路後再試一次")); };
       document.head.appendChild(sc);
