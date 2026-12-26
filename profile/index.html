@@ -128,7 +128,7 @@ a.stat:hover { border-color: var(--gold); }
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
 <script src="/assets/config.js"></script>
-<script src="/assets/auth.js"></script>
+<script src="/assets/auth.js?v=20261226"></script>
 <script>
 (function () {
   var el = PSRP.el, db = PSRP.client, me = null;
@@ -188,7 +188,8 @@ a.stat:hover { border-color: var(--gold); }
     var box = document.getElementById("mfa-box"); box.innerHTML = "";
     var f = await db.auth.mfa.listFactors();
     var all = (f.data && f.data.all) || [], totp = all.filter(function (x) { return x.factor_type === "totp" && x.status === "verified"; })[0];
-    var need = (me.lockedRoles || []).length > 0 || (me.roles || []).some(function (r) { return PSRP.MFA_ROLES.indexOf(r) !== -1; });
+    var MR = PSRP.MFA_ROLES || ["admin", "support", "reviewer"];
+    var need = (me.lockedRoles || []).length > 0 || (me.roles || []).some(function (r) { return MR.indexOf(r) !== -1; });
     if (totp) {
       box.appendChild(el("p", { class: "mfa-ok" }, "✓ 已啟用。登入時除了密碼，還要輸入驗證 App 上的 6 位數驗證碼。"));
       var off = el("button", { type: "button", class: "btn-sec" }, "停用兩步驟驗證");
@@ -295,7 +296,12 @@ a.stat:hover { border-color: var(--gold); }
     me = await PSRP.profile();
     if (!me) { PSRP.mountAuthForm(gate, function () { location.reload(); }, "請先登入查看你的帳號。"); return; }
     document.getElementById("app").hidden = false;
-    renderMe(); renderRoles(); renderDiscord(); renderStats(); renderMfa();
+    renderMe(); renderRoles(); renderDiscord(); renderStats();
+    renderMfa().catch(function (e) {
+      var box = document.getElementById("mfa-box");
+      box.innerHTML = "";
+      box.appendChild(el("p", { class: "mfa-intro" }, "兩步驟驗證暫時無法載入，請按 Ctrl + F5 重新整理頁面。（" + (e && e.message || e) + "）"));
+    });
     if (location.hash === "#mfa") setTimeout(function () { document.getElementById("mfa").scrollIntoView({ block: "center" }); }, 200);
   }
   start();
