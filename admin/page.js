@@ -59,7 +59,7 @@
 
   /* ---------- 社群紀錄 ---------- */
   var logs = { rows: [], page: 0, loaded: false };
-  var KIND = { forum_post: "論壇回覆", forum_thread: "論壇主題", chat: "聊天室" };
+  var KIND = { forum_post: "論壇回覆", forum_thread: "論壇主題", chat: "聊天室", roles: "身分組" };
   var ACT = { delete: "刪除", edit: "編輯", purge: "隨版面／頻道移除", restore: "還原" };
   function fmtT(d) { return new Date(d).toLocaleString("zh-TW"); }
   async function loadLogs(reset) {
@@ -77,6 +77,7 @@
     var list = logs.rows.filter(function (x) {
       if (k === "forum" && x.kind.indexOf("forum") !== 0) return false;
       if (k === "chat" && x.kind !== "chat") return false;
+      if (k === "roles" && x.kind !== "roles") return false;
       if (a && x.action !== a) return false;
       if (q && [x.old_body, x.new_body, x.author_name, x.author_email, x.place, x.actor_name].join("\n").toLowerCase().indexOf(q) === -1) return false;
       return true;
@@ -86,11 +87,11 @@
       var it = el("div", { class: "lgi " + x.action }), h = el("div", { class: "h" });
       h.appendChild(el("span", { class: "tg" }, (KIND[x.kind] || x.kind) + "・" + (ACT[x.action] || x.action)));
       h.appendChild(el("span", null, fmtT(x.created_at)));
-      if (x.place) h.appendChild(el("span", null, (x.kind === "chat" ? "#" : "📄 ") + x.place));
-      var au = el("span"); au.appendChild(document.createTextNode("作者 ")); au.appendChild(el("b", null, x.author_name || "—")); if (x.author_email) au.appendChild(document.createTextNode("（" + x.author_email + "）")); h.appendChild(au);
+      if (x.place && x.kind !== "roles") h.appendChild(el("span", null, (x.kind === "chat" ? "#" : "📄 ") + x.place));
+      var au = el("span"); au.appendChild(document.createTextNode(x.kind === "roles" ? "對象 " : "作者 ")); au.appendChild(el("b", null, x.author_name || "—")); if (x.author_email) au.appendChild(document.createTextNode("（" + x.author_email + "）")); h.appendChild(au);
       h.appendChild(el("span", null, "操作者：" + (x.actor_name || "系統")));
       it.appendChild(h);
-      var o = el("div", { class: "tx" }); o.appendChild(el("small", null, x.kind === "forum_thread" ? "原本內容" : "原文")); o.appendChild(document.createTextNode(x.old_body || "（空白）")); it.appendChild(o);
+      var o = el("div", { class: "tx" }); o.appendChild(el("small", null, x.kind === "forum_thread" ? "原本內容" : x.kind === "roles" ? "原本身分組" : "原文")); o.appendChild(document.createTextNode(x.old_body || "（空白）")); it.appendChild(o);
       if (x.action === "edit" && x.new_body != null) { var n = el("div", { class: "tx new" }); n.appendChild(el("small", null, "改成")); n.appendChild(document.createTextNode(x.new_body)); it.appendChild(n); }
       box.appendChild(it);
     });
