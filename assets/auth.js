@@ -58,13 +58,25 @@
     var r = await client.auth.getSession();
     return r.data.session;
   }
+  /* 兩步驟驗證：管理團隊、招募審核、工單客服的權限，要在這次登入輸入過驗證碼（aal2）才生效。
+     資料庫的 has_role() 也用同樣規則，這裡只是讓畫面和資料庫一致。 */
+  var MFA_ROLES = ["admin", "support", "reviewer"];
+  function aalOf(s) {
+    try { return JSON.parse(atob(s.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal || "aal1"; }
+    catch (e) { return "aal1"; }
+  }
   async function profile() {
     var s = await session();
     if (!s) return null;
     var r = await client.from("profiles").select("*").eq("id", s.user.id).single();
-    if (r.error) return { id: s.user.id, email: s.user.email, display_name: "", discord: "", roles: [] };
-    r.data.email = s.user.email;
-    return r.data;
+    if (r.error) return { id: s.user.id, email: s.user.email, display_name: "", discord: "", roles: [], lockedRoles: [], aal: aalOf(s) };
+    var p = r.data;
+    p.email = s.user.email; p.aal = aalOf(s); p.lockedRoles = [];
+    if (p.aal !== "aal2") {
+      p.lockedRoles = (p.roles || []).filter(function (x) { return MFA_ROLES.indexOf(x) !== -1; });
+      p.roles = (p.roles || []).filter(function (x) { return MFA_ROLES.indexOf(x) === -1; });
+    }
+    return p;
   }
   function hasRole(p, role) {
     return !!(p && p.roles && (p.roles.indexOf(role) !== -1 || p.roles.indexOf("admin") !== -1 || p.roles.indexOf(role + "_cmd") !== -1));
@@ -186,7 +198,8 @@
     }
     var name = el("a", { href: "/profile/", class: "chip-name", title: "我的帳號", style: "text-decoration:none;padding:4px 2px" }, p.display_name || p.email);
     container.appendChild(name);
-    if (hasRole(p, "reviewer")) container.appendChild(el("a", { href: "/admin/", class: "chip-link" }, "管理後台"));
+    if (p.lockedRoles && p.lockedRoles.length) container.appendChild(el("a", { href: "/profile/#mfa", class: "chip-link", title: "管理權限需要兩步驟驗證" }, "🔒 啟用驗證"));
+    else if (hasRole(p, "reviewer")) container.appendChild(el("a", { href: "/admin/", class: "chip-link" }, "管理後台"));
     else if (hasRole(p, "support")) container.appendChild(el("a", { href: "/support/", class: "chip-link" }, "工單管理"));
     else container.appendChild(el("a", { href: "/support/", class: "chip-link" }, "工單"));
     var out = el("button", { type: "button", class: "chip-out" }, "登出");
@@ -259,10 +272,65 @@
   }
   if (client) client.auth.onAuthStateChange(function (ev) { if (ev === "PASSWORD_RECOVERY") showRecovery(); });
 
+  /* 已啟用兩步驟驗證的人，登入後要先輸入驗證 App 上的 6 位數驗證碼 */
+  function modalCard(title, intro) {
+    var wrap = el("div", { role: "dialog", "aria-modal": "true", "aria-label": title, style: "position:fixed;inset:0;z-index:120;background:rgba(5,8,20,.85);display:flex;align-items:center;justify-content:center;padding:16px;font-family:'Noto Sans TC',system-ui,sans-serif" });
+    var card = el("form", { novalidate: "", style: "width:100%;max-width:400px;background:#151b36;color:#eef0f7;border:1px solid #2b3460;border-radius:12px;padding:22px;display:grid;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.5)" });
+    card.appendChild(el("h2", { style: "margin:0;font-size:20px" }, title));
+    if (intro) card.appendChild(el("p", { style: "margin:0;color:#a3abc8;font-size:14px;line-height:1.6" }, intro));
+    wrap.appendChild(card);
+    return { wrap: wrap, card: card };
+  }
+  function codeInput() {
+    return el("input", { inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", pattern: "[0-9]*", "aria-label": "6 位數驗證碼", placeholder: "000000",
+      style: "width:100%;box-sizing:border-box;font:inherit;font-size:24px;letter-spacing:.3em;text-align:center;color:#eef0f7;background:#0d1124;border:1px solid #2b3460;border-radius:8px;padding:10px 12px" });
+  }
+  async function verifyTotp(factorId, code) {
+    var r = await client.auth.mfa.challengeAndVerify({ factorId: factorId, code: code });
+    if (r.error) throw r.error;
+    return r.data;
+  }
+  function mfaErr(e) {
+    var m = (e && e.message) || String(e || "");
+    if (/invalid|expired|code/i.test(m)) return "驗證碼不正確或已過期，請輸入驗證 App 上最新的 6 位數字。";
+    return errText(e);
+  }
+  async function mfaGate() {
+    if (!client || document.getElementById("psrp-mfa-gate")) return;
+    var s = await session(); if (!s) return;
+    var a = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (a.error || !a.data || a.data.currentLevel !== "aal1" || a.data.nextLevel !== "aal2") return;
+    var f = await client.auth.mfa.listFactors();
+    var totp = f.data && (f.data.totp || []).filter(function (x) { return x.status === "verified"; })[0];
+    if (!totp) return;
+    var m = modalCard("輸入兩步驟驗證碼", "你的帳號已啟用兩步驟驗證。請打開驗證 App（Google Authenticator、Microsoft Authenticator 等），輸入 Palm State 的 6 位數驗證碼。");
+    m.wrap.id = "psrp-mfa-gate";
+    var inp = codeInput(), msg = el("p", { role: "status", style: "margin:0;min-height:1.2em;font-size:13.5px;color:#ff5c6c" });
+    var row = el("div", { style: "display:flex;gap:8px;justify-content:space-between;align-items:center" });
+    var out = el("button", { type: "button", style: "font:inherit;background:none;border:0;color:#a3abc8;text-decoration:underline;cursor:pointer;padding:0" }, "登出");
+    var ok = el("button", { type: "submit", style: "font:inherit;font-weight:700;background:#e8b85a;border:0;color:#1b1405;border-radius:8px;padding:9px 22px;cursor:pointer" }, "驗證");
+    row.appendChild(out); row.appendChild(ok);
+    [inp, msg, row].forEach(function (x) { m.card.appendChild(x); });
+    document.body.appendChild(m.wrap); setTimeout(function () { inp.focus(); }, 30);
+    out.addEventListener("click", signOut);
+    m.card.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var code = inp.value.replace(/\D/g, "");
+      if (code.length !== 6) { msg.textContent = "請輸入 6 位數驗證碼。"; return; }
+      ok.disabled = true; msg.textContent = "";
+      try { await verifyTotp(totp.id, code); location.reload(); }
+      catch (err) { ok.disabled = false; msg.textContent = mfaErr(err); inp.select(); }
+    });
+  }
+  if (client) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mfaGate); else mfaGate();
+  }
+
   window.PSRP = {
     client: client, ready: !!client, session: session, profile: profile, hasRole: hasRole,
     signIn: signIn, signUp: signUp, signOut: signOut, errText: errText,
     mountAuthForm: mountAuthForm, mountAccountChip: mountAccountChip, el: el,
-    ROLE_NAMES: ROLE_NAMES, DEPT_NAMES: DEPT_NAMES, STATUS_NAMES: STATUS_NAMES, editName: editName
+    ROLE_NAMES: ROLE_NAMES, DEPT_NAMES: DEPT_NAMES, STATUS_NAMES: STATUS_NAMES, editName: editName,
+    MFA_ROLES: MFA_ROLES, verifyTotp: verifyTotp, mfaErr: mfaErr, codeInput: codeInput
   };
 })();

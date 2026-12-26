@@ -15,6 +15,11 @@
 <style>
 .pf { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; align-items: start; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+.mfa-ok { margin: 0 0 12px; color: #3ccf8e; font-weight: 500; }
+.mfa-intro { margin: 0 0 10px; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+.mfa-qr { display: block; background: #fff; padding: 8px; border-radius: 8px; margin: 4px 0 10px; }
+.mfa-secret { display: block; word-break: break-all; font-size: 13px; background: var(--panel-2, #0d1124); padding: 8px 10px; border-radius: 6px; margin-bottom: 12px; user-select: all; }
+.mfa-lock { margin: 12px 0 0; font-size: 13.5px; color: #e8b85a; line-height: 1.6; }
 .card h2 { margin: 0 0 14px; font-size: 13px; letter-spacing: .14em; color: var(--sun); font-family: var(--font-display); text-transform: uppercase; }
 .me { text-align: center; display: grid; gap: 8px; justify-items: center; }
 .av { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font-size: 40px; font-weight: 700; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
@@ -87,6 +92,10 @@ a.stat:hover { border-color: var(--gold); }
         </section>
       </div>
       <div class="main">
+        <section class="card" id="mfa">
+          <h2>兩步驟驗證</h2>
+          <div id="mfa-box"></div>
+        </section>
         <section class="card">
           <h2>我的身分組</h2>
           <div class="roles" id="roles"></div>
@@ -160,9 +169,79 @@ a.stat:hover { border-color: var(--gold); }
       d.appendChild(document.createTextNode("你目前是一般玩家，還沒有任何身分組。通過白名單後會自動拿到「白名單成員」與「市民 CIV」。"));
       d.appendChild(el("br"));
       d.appendChild(el("a", { href: "/whitelist/", style: "color:var(--gold)" }, "前往白名單申請 →"));
+      if ((me.lockedRoles || []).length) { lockedNote(box); return; }
       box.appendChild(d); return;
     }
     list.forEach(function (r) { var c = el("div", { class: "role", style: "--c:" + ROLES[r][2] }); c.appendChild(el("b", null, ROLES[r][0])); c.appendChild(el("span", null, ROLES[r][1])); box.appendChild(c); });
+    lockedNote(box);
+  }
+  function lockedNote(box) {
+    var lk = (me.lockedRoles || []).filter(function (r) { return ROLES[r]; });
+    if (!lk.length) return;
+    var d = el("p", { class: "mfa-lock" });
+    d.textContent = "🔒 " + lk.map(function (r) { return ROLES[r][0]; }).join("、") + "：需要啟用兩步驟驗證，並在登入時輸入驗證碼，這些權限才會生效。";
+    box.appendChild(d);
+  }
+
+  /* 兩步驟驗證（驗證 App） */
+  async function renderMfa() {
+    var box = document.getElementById("mfa-box"); box.innerHTML = "";
+    var f = await db.auth.mfa.listFactors();
+    var all = (f.data && f.data.all) || [], totp = all.filter(function (x) { return x.factor_type === "totp" && x.status === "verified"; })[0];
+    var need = (me.lockedRoles || []).length > 0 || (me.roles || []).some(function (r) { return PSRP.MFA_ROLES.indexOf(r) !== -1; });
+    if (totp) {
+      box.appendChild(el("p", { class: "mfa-ok" }, "✓ 已啟用。登入時除了密碼，還要輸入驗證 App 上的 6 位數驗證碼。"));
+      var off = el("button", { type: "button", class: "btn-sec" }, "停用兩步驟驗證");
+      off.addEventListener("click", async function () {
+        if (need && !confirm("停用後，你的管理權限會立即失效，直到重新啟用為止。確定要停用嗎？")) return;
+        if (!need && !confirm("確定要停用兩步驟驗證嗎？")) return;
+        off.disabled = true;
+        var r = await db.auth.mfa.unenroll({ factorId: totp.id });
+        if (r.error) { off.disabled = false; alert("停用失敗：" + PSRP.errText(r.error)); return; }
+        await db.auth.refreshSession(); location.reload();
+      });
+      box.appendChild(off);
+      return;
+    }
+    box.appendChild(el("p", { class: "mfa-intro" }, need
+      ? "你的帳號有管理權限，必須啟用兩步驟驗證才能使用。啟用後就算密碼外洩，別人沒有你的手機也登入不了。"
+      : "建議啟用。啟用後就算密碼外洩，別人沒有你的手機也登入不了。"));
+    var go = el("button", { type: "button", class: "btn-primary" }, "啟用兩步驟驗證");
+    box.appendChild(go);
+    go.addEventListener("click", async function () {
+      go.disabled = true;
+      /* 清掉之前沒完成的設定 */
+      for (var i = 0; i < all.length; i++) if (all[i].status !== "verified") await db.auth.mfa.unenroll({ factorId: all[i].id });
+      var r = await db.auth.mfa.enroll({ factorType: "totp", friendlyName: "Palm State " + new Date().toISOString().slice(0, 16) });
+      if (r.error) { go.disabled = false; alert("無法啟用：" + PSRP.errText(r.error)); return; }
+      var d = r.data;
+      box.innerHTML = "";
+      box.appendChild(el("p", { class: "mfa-intro" }, "1. 在手機安裝驗證 App（Google Authenticator、Microsoft Authenticator 或 Authy）。"));
+      box.appendChild(el("p", { class: "mfa-intro" }, "2. 用 App 掃描下面的 QR Code。無法掃描的話，手動輸入下面的金鑰。"));
+      var qr = el("img", { src: d.totp.qr_code, alt: "兩步驟驗證 QR Code", width: "180", height: "180", class: "mfa-qr" });
+      box.appendChild(qr);
+      box.appendChild(el("code", { class: "mfa-secret" }, d.totp.secret));
+      box.appendChild(el("p", { class: "mfa-intro" }, "3. 輸入 App 顯示的 6 位數驗證碼完成啟用。"));
+      var inp = PSRP.codeInput(), msg = el("p", { class: "form-msg", role: "status" });
+      var ok = el("button", { type: "button", class: "btn-primary" }, "確認並啟用");
+      var cancel = el("button", { type: "button", class: "btn-sec" }, "取消");
+      var row = el("div", { class: "row", style: "display:flex;gap:8px;margin-top:8px" }); row.appendChild(ok); row.appendChild(cancel);
+      [inp, msg, row].forEach(function (x) { box.appendChild(x); });
+      inp.focus();
+      cancel.addEventListener("click", async function () { await db.auth.mfa.unenroll({ factorId: d.id }); renderMfa(); });
+      async function confirmCode() {
+        var code = inp.value.replace(/\D/g, "");
+        if (code.length !== 6) { msg.className = "form-msg err"; msg.textContent = "請輸入 6 位數驗證碼。"; return; }
+        ok.disabled = true; msg.className = "form-msg"; msg.textContent = "";
+        try {
+          await PSRP.verifyTotp(d.id, code);
+          msg.className = "form-msg ok"; msg.textContent = "✓ 兩步驟驗證已啟用！";
+          setTimeout(function () { location.reload(); }, 1200);
+        } catch (err) { ok.disabled = false; msg.className = "form-msg err"; msg.textContent = PSRP.mfaErr(err); inp.select(); }
+      }
+      ok.addEventListener("click", confirmCode);
+      inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); confirmCode(); } });
+    });
   }
   function renderDiscord() {
     var box = document.getElementById("dc"); box.innerHTML = ""; box.classList.toggle("ok", !!me.discord_id);
@@ -216,7 +295,8 @@ a.stat:hover { border-color: var(--gold); }
     me = await PSRP.profile();
     if (!me) { PSRP.mountAuthForm(gate, function () { location.reload(); }, "請先登入查看你的帳號。"); return; }
     document.getElementById("app").hidden = false;
-    renderMe(); renderRoles(); renderDiscord(); renderStats();
+    renderMe(); renderRoles(); renderDiscord(); renderStats(); renderMfa();
+    if (location.hash === "#mfa") setTimeout(function () { document.getElementById("mfa").scrollIntoView({ block: "center" }); }, 200);
   }
   start();
 })();
