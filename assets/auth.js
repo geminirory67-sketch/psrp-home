@@ -117,6 +117,7 @@
           setTimeout(function () { var i = waiters.indexOf(res); if (i >= 0) { waiters.splice(i, 1); res(""); } }, 25000);
         });
       },
+      has: function () { return !!token || failed; },
       reset: function () { token = ""; try { if (wid !== null && window.turnstile) window.turnstile.reset(wid); } catch (e) {} }
     };
   }
@@ -219,7 +220,9 @@
       }
       btn.disabled = true;
       try {
+        if (!captcha.has()) { msg.className = "form-msg"; msg.textContent = "正在確認你是真人…如果下方出現勾選框，請勾選它。"; }
         var ct = await captcha.get();
+        msg.textContent = "";
         if (mode === "login") { try { await signIn(email, pw, ct); } finally { captcha.reset(); } setRemember(rem.checked); onDone && onDone(); }
         else {
           var d; try { d = await signUp(email, pw, fName.input.value.trim(), fDc.input.value.trim(), ct); } finally { captcha.reset(); }
