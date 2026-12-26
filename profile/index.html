@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https://dbmefruxghwgizvlcezh.supabase.co; connect-src 'self' https://dbmefruxghwgizvlcezh.supabase.co wss://dbmefruxghwgizvlcezh.supabase.co; frame-src https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.youtube.com https://s.ytimg.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https://dbmefruxghwgizvlcezh.supabase.co; connect-src 'self' https://dbmefruxghwgizvlcezh.supabase.co wss://dbmefruxghwgizvlcezh.supabase.co https://challenges.cloudflare.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>我的帳號 · Palm State RolePlay</title>
@@ -88,6 +88,7 @@ a.stat:hover { border-color: var(--gold); }
             <button type="button" class="btn-sec" id="b-pw">變更密碼</button>
             <button type="button" class="btn-sec" id="b-out">登出</button>
           </div>
+          <div id="pw-cf"></div>
           <p class="form-msg" id="pw-msg" role="status"></p>
         </section>
       </div>
@@ -128,7 +129,7 @@ a.stat:hover { border-color: var(--gold); }
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
 <script src="/assets/config.js"></script>
-<script src="/assets/auth.js?v=20261226"></script>
+<script src="/assets/auth.js?v=20261226b"></script>
 <script>
 (function () {
   var el = PSRP.el, db = PSRP.client, me = null;
@@ -282,9 +283,14 @@ a.stat:hover { border-color: var(--gold); }
 
   document.getElementById("b-name").addEventListener("click", function () { PSRP.editName(me, function () { renderMe(); PSRP.mountAccountChip(document.getElementById("account")); }); });
   document.getElementById("b-out").addEventListener("click", function () { PSRP.signOut(); });
+  var pwCaptcha = null;
   document.getElementById("b-pw").addEventListener("click", async function () {
     var m = document.getElementById("pw-msg"); m.className = "form-msg";
-    var r = await db.auth.resetPasswordForEmail(me.email, { redirectTo: location.origin + "/apply/" });
+    if (!pwCaptcha) pwCaptcha = PSRP.mountCaptcha(document.getElementById("pw-cf"));
+    m.textContent = "寄送中…";
+    var ct = await pwCaptcha.get();
+    var r = await db.auth.resetPasswordForEmail(me.email, { redirectTo: location.origin + "/apply/", captchaToken: ct || undefined });
+    pwCaptcha.reset();
     if (r.error) { m.className = "form-msg err"; m.textContent = PSRP.errText(r.error); return; }
     m.className = "form-msg ok"; m.textContent = "已寄出變更密碼的信到 " + me.email + "，請到信箱點連結設定新密碼。";
   });

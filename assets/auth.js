@@ -49,6 +49,7 @@
     if (/only request this after|security purposes/i.test(m)) return "請稍等一分鐘再重新寄送。";
     if (/New password should be different/i.test(m)) return "新密碼不能和舊密碼相同。";
     if (/rate limit/i.test(m)) return "操作太頻繁，請稍候幾分鐘再試。";
+    if (/captcha/i.test(m)) return "機器人驗證沒有通過，請稍等幾秒再按一次；如果一直失敗，請重新整理頁面。";
     if (/duplicate key|one_open_application/i.test(m)) return "你在這個部門已經有一份審核中的申請。";
     return m || "發生錯誤，請稍後再試。";
   }
@@ -81,15 +82,54 @@
   function hasRole(p, role) {
     return !!(p && p.roles && (p.roles.indexOf(role) !== -1 || p.roles.indexOf("admin") !== -1 || p.roles.indexOf(role + "_cmd") !== -1));
   }
-  async function signIn(email, password) {
-    var r = await client.auth.signInWithPassword({ email: email, password: password });
+  /* 機器人驗證（Cloudflare Turnstile）：登入、註冊、寄送重設密碼信都要附上驗證 token */
+  var TURNSTILE_KEY = "0x4AAAAAAHCaWNi1fKfH8VIk", tsLoad = null;
+  function loadTurnstile() {
+    if (window.turnstile) return Promise.resolve(window.turnstile);
+    if (!tsLoad) tsLoad = new Promise(function (res, rej) {
+      var sc = document.createElement("script");
+      sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      sc.async = true;
+      sc.onload = function () { res(window.turnstile); };
+      sc.onerror = function () { tsLoad = null; rej(new Error("機器人驗證載入失敗")); };
+      document.head.appendChild(sc);
+    });
+    return tsLoad;
+  }
+  function mountCaptcha(box) {
+    var wid = null, token = "", waiters = [], failed = false;
+    box.className = (box.className ? box.className + " " : "") + "cf-box";
+    box.style.minHeight = "0";
+    loadTurnstile().then(function (ts) {
+      wid = ts.render(box, {
+        sitekey: TURNSTILE_KEY, appearance: "interaction-only", theme: "dark", language: "zh-tw",
+        callback: function (t) { token = t; waiters.splice(0).forEach(function (w) { w(t); }); },
+        "expired-callback": function () { token = ""; },
+        "error-callback": function () { token = ""; return false; }
+      });
+    }).catch(function () { failed = true; waiters.splice(0).forEach(function (w) { w(""); }); /* 載入失敗時不擋表單，由伺服器端決定 */ });
+    return {
+      get: function () {
+        if (token) return Promise.resolve(token);
+        if (failed) return Promise.resolve("");
+        return new Promise(function (res) {
+          waiters.push(res);
+          setTimeout(function () { var i = waiters.indexOf(res); if (i >= 0) { waiters.splice(i, 1); res(""); } }, 25000);
+        });
+      },
+      reset: function () { token = ""; try { if (wid !== null && window.turnstile) window.turnstile.reset(wid); } catch (e) {} }
+    };
+  }
+
+  async function signIn(email, password, captchaToken) {
+    var r = await client.auth.signInWithPassword({ email: email, password: password, options: captchaToken ? { captchaToken: captchaToken } : undefined });
     if (r.error) throw r.error;
     return r.data;
   }
-  async function signUp(email, password, displayName, discord) {
+  async function signUp(email, password, displayName, discord, captchaToken) {
     var r = await client.auth.signUp({
       email: email, password: password,
-      options: { data: { display_name: displayName, discord: discord }, emailRedirectTo: location.origin + location.pathname }
+      options: { data: { display_name: displayName, discord: discord }, emailRedirectTo: location.origin + location.pathname, captchaToken: captchaToken || undefined }
     });
     if (r.error) throw r.error;
     return r.data;
@@ -138,6 +178,9 @@
     var rem = el("input", { type: "checkbox", id: "au-remember" });
     remWrap.appendChild(rem); remWrap.appendChild(el("span", null, "保持登入 7 天（公用電腦請勿勾選）"));
     form.appendChild(remWrap);
+    var cfBox = el("div");
+    form.appendChild(cfBox);
+    var captcha = mountCaptcha(cfBox);
     form.appendChild(msg); form.appendChild(btn); form.appendChild(forgot);
     box.appendChild(form);
     forgot.addEventListener("click", async function () {
@@ -145,7 +188,9 @@
       msg.className = "form-msg";
       if (!email) { msg.className = "form-msg err"; msg.textContent = "請先在上方輸入你的 Email，再按「忘記密碼？」。"; fEmail.input.focus(); return; }
       forgot.disabled = true;
-      var r = await client.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/apply/" });
+      var ct = await captcha.get();
+      var r = await client.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/apply/", captchaToken: ct || undefined });
+      captcha.reset();
       forgot.disabled = false;
       if (r.error) { msg.className = "form-msg err"; msg.textContent = errText(r.error); return; }
       msg.className = "form-msg ok"; msg.textContent = "如果這個 Email 有註冊過，重設密碼的信已寄出，請到信箱查看（也請檢查垃圾郵件）。";
@@ -174,9 +219,10 @@
       }
       btn.disabled = true;
       try {
-        if (mode === "login") { await signIn(email, pw); setRemember(rem.checked); onDone && onDone(); }
+        var ct = await captcha.get();
+        if (mode === "login") { try { await signIn(email, pw, ct); } finally { captcha.reset(); } setRemember(rem.checked); onDone && onDone(); }
         else {
-          var d = await signUp(email, pw, fName.input.value.trim(), fDc.input.value.trim());
+          var d; try { d = await signUp(email, pw, fName.input.value.trim(), fDc.input.value.trim(), ct); } finally { captcha.reset(); }
           if (d.session) { setRemember(rem.checked); onDone && onDone(); }
           else { msg.className = "form-msg ok"; msg.textContent = "帳號已建立。請到信箱點擊確認信中的連結，然後回來登入。"; setMode("login"); fEmail.input.value = email; }
         }
@@ -331,6 +377,6 @@
     signIn: signIn, signUp: signUp, signOut: signOut, errText: errText,
     mountAuthForm: mountAuthForm, mountAccountChip: mountAccountChip, el: el,
     ROLE_NAMES: ROLE_NAMES, DEPT_NAMES: DEPT_NAMES, STATUS_NAMES: STATUS_NAMES, editName: editName,
-    MFA_ROLES: MFA_ROLES, verifyTotp: verifyTotp, mfaErr: mfaErr, codeInput: codeInput
+    mountCaptcha: mountCaptcha, MFA_ROLES: MFA_ROLES, verifyTotp: verifyTotp, mfaErr: mfaErr, codeInput: codeInput
   };
 })();
