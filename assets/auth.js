@@ -1,4 +1,13 @@
 /* Palm State RolePlay — 共用帳號模組 */
+/* 安全：不讓其他網站用 iframe 嵌入本站（防點擊劫持）。被嵌入時先把頁面藏起來，再嘗試跳出框架。 */
+(function () {
+  try {
+    if (window.top !== window.self) {
+      document.documentElement.style.visibility = "hidden";
+      window.top.location.replace(window.location.href);
+    }
+  } catch (e) { document.documentElement.style.visibility = "hidden"; }
+})();
 (function () {
   var cfg = window.PSRP_CONFIG || {};
 

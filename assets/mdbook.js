@@ -1,5 +1,5 @@
 /* Palm State RolePlay — 共用 Markdown 渲染器（法典、部門手冊、伺服器規則、公告）
-   需要先載入 /assets/marked.js */
+   需要先載入 /assets/purify.min.js 與 /assets/marked.js */
 (function () {
   var CJK = /[　-〿㐀-鿿＀-￯]/g;
   var BADGE = { F: "f", W: "w", M: "m", I: "i" };
@@ -23,9 +23,22 @@
     el.innerHTML = el.innerHTML.replace(m[0], "");
     return m[1];
   }
+  /* 安全：Markdown 轉出的 HTML 一律先用 DOMPurify 白名單消毒，才放進頁面。
+     只允許一般 HTML（不允許 SVG／MathML、script、事件屬性、javascript: 網址、表單、iframe）。
+     沒載入 DOMPurify 時不渲染任何 HTML 標籤，只顯示純文字。 */
+  var PURIFY = {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "option", "iframe", "frame", "object", "embed", "link", "meta", "base"],
+    FORBID_ATTR: ["style", "srcset", "formaction", "action"],
+    ALLOW_DATA_ATTR: false
+  };
+  function clean(html) {
+    if (window.DOMPurify && window.DOMPurify.isSupported) return window.DOMPurify.sanitize(html, PURIFY);
+    var t = document.createElement("div"); t.textContent = html; return t.innerHTML;
+  }
   function parse(md) {
     var box = document.createElement("div");
-    box.innerHTML = window.marked.parse(prep(md), { gfm: true, breaks: false });
+    box.innerHTML = clean(window.marked.parse(prep(md), { gfm: true, breaks: false }));
     return box;
   }
   function wrapTable(t, cls) {
@@ -147,14 +160,11 @@
   /* ---------- 公告內文（純文字＋簡單格式） ---------- */
   function renderNotice(text) {
     var box = document.createElement("div");
-    box.innerHTML = window.marked.parse(String(text || "").replace(/\r\n?/g, "\n"), { gfm: true, breaks: true });
-    [].forEach.call(box.querySelectorAll("script,style,iframe,object,embed,form,input,button,textarea,select"), function (x) { x.remove(); });
+    box.innerHTML = clean(window.marked.parse(String(text || "").replace(/\r\n?/g, "\n"), { gfm: true, breaks: true }));
     [].forEach.call(box.querySelectorAll("*"), function (x) {
-      [].slice.call(x.attributes).forEach(function (a) {
-        if (/^on/i.test(a.name) || (/^(href|src)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) x.removeAttribute(a.name);
-      });
-      if (x.tagName === "A") { x.setAttribute("target", "_blank"); x.setAttribute("rel", "noopener"); }
-      if (x.tagName === "TABLE") wrapTable(x);
+      var tag = x.tagName.toUpperCase();
+      if (tag === "A") { x.setAttribute("target", "_blank"); x.setAttribute("rel", "noopener noreferrer"); }
+      if (tag === "TABLE") wrapTable(x);
     });
     return box.innerHTML;
   }
